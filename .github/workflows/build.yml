@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - Dockerfile
+      - src/**
+      - test/**
       - .github/workflows/build.yml
   schedule:
     - cron: '29 3 * * *'
@@ -36,6 +38,9 @@ jobs:
           owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
           echo "owner=${owner}" >> "$GITHUB_OUTPUT"
 
+      - name: Run unit tests
+        run: node --test test/masker.test.mjs
+
       - name: Resolve upstream node:lts-alpine digest and npm package versions
         id: check
         run: |
@@ -43,13 +48,14 @@ jobs:
           pg_ver="$(curl -fsSL https://registry.npmjs.org/@modelcontextprotocol/server-postgres/latest | jq -r '.version')"
           node_digest="$(docker buildx imagetools inspect node:lts-alpine --format '{{.Manifest.Digest}}' 2>/dev/null || docker manifest inspect node:lts-alpine -v | jq -r '.[0].Descriptor.digest')"
           short_sha="$(echo "${node_digest#sha256:}" | cut -c1-12)"
+          src_sha="$( (cat Dockerfile; find src -type f | sort | xargs cat) | sha256sum | cut -c1-8 )"
 
-          if [ -z "${sg_ver}" ] || [ -z "${pg_ver}" ] || [ -z "${short_sha}" ]; then
+          if [ -z "${sg_ver}" ] || [ -z "${pg_ver}" ] || [ -z "${short_sha}" ] || [ -z "${src_sha}" ]; then
             echo "Failed to resolve upstream versions/digest" >&2
             exit 1
           fi
 
-          tag="sg${sg_ver}-pg${pg_ver}-${short_sha}"
+          tag="sg${sg_ver}-pg${pg_ver}-${short_sha}-${src_sha}"
           echo "sg_ver=${sg_ver}" >> "$GITHUB_OUTPUT"
           echo "pg_ver=${pg_ver}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
